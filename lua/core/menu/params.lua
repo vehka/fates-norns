@@ -34,9 +34,75 @@ local page
 local mode_item = { "EDIT >", "PSET >", "MAP >"}
 local pset = {}
 
+-- section folding: a top-level separator can be shown as a submenu
+-- ("NAME >") instead of a heading. by default (norns.state.params_fold)
+-- sections with more than FOLD_MIN visible params are folded; K1+E3
+-- overrides that per section, saved per script in <data>/<script>.pfold
+-- keyed by separator id.
+local FOLD_MIN = 3
+local folds = nil -- separator id -> true (submenu) / false (heading)
+local fsep = {} -- param index -> true for separators folded on the page
+
+local function fold_file()
+  return norns.state.data..norns.state.shortname..".pfold"
+end
+
+local function read_folds()
+  folds = {}
+  local f = io.open(fold_file(), "r")
+  if f == nil then return end
+  for line in f:lines() do
+    local v, id = line:match("^([01]) (.+)$")
+    if id then folds[id] = (v == "1") end
+  end
+  f:close()
+end
+
+local function write_folds()
+  if norns.state.shortname == '' then return end
+  local f = io.open(fold_file(), "w")
+  if f == nil then return end
+  for id, v in pairs(folds) do
+    f:write((v and "1 " or "0 ")..id.."\n")
+  end
+  f:close()
+end
+
+-- visible params of the top-level section headed by separator `sep`, and
+-- the index after it. a group ends the section (groups can't nest).
+local function section(sep)
+  local s = {}
+  local i = sep + 1
+  while i <= params.count do
+    local t = params:t(i)
+    if t == params.tSEPARATOR or t == params.tGROUP then break end
+    if params:visible(i) then table.insert(s, i) end
+    i = i + 1
+  end
+  return s, i
+end
+
+local function auto_folded(n)
+  return norns.state.params_fold == 1 and n > FOLD_MIN
+end
+
+local function folded(sep, n)
+  if n == 0 then return false end
+  local o = folds[params:get_id(sep)]
+  if o ~= nil then return o end
+  return auto_folded(n)
+end
+
+-- page entries entered with K3: groups and folded separators
+local function is_sub(i)
+  return params:t(i) == params.tGROUP or fsep[i] == true
+end
+
 -- called from menu on script reset
 m.reset = function()
   page = nil
+  folds = nil
+  fsep = {}
   m.pos = 0
   m.group = false
   m.ps_pos = 0
@@ -47,23 +113,71 @@ m.reset = function()
 end
 
 local function build_page()
+  if folds == nil then read_folds() end
   page = {}
+  fsep = {}
+  if params.count == 0 then return end
   local i = 1
   repeat
+    local t = params:t(i)
     if params:visible(i) then table.insert(page, i) end
-    if params:t(i) == params.tGROUP then
+    if t == params.tGROUP then
       i = i + params:get(i) + 1
+    elseif t == params.tSEPARATOR and params:visible(i) then
+      local s, after = section(i)
+      if folded(i, #s) then
+        fsep[i] = true
+        i = after
+      else i = i + 1 end
     else i = i + 1 end
   until i > params.count
 end
 
 local function build_sub(sub)
+  if params:t(sub) == params.tSEPARATOR then
+    page = (section(sub))
+    return
+  end
   page = {}
   for i = 1,params:get(sub) do
     if params:visible(i + sub) then
       table.insert(page, i + sub)
     end
   end
+end
+
+local function page_index(p)
+  for j, q in ipairs(page) do
+    if q == p then return j end
+  end
+end
+
+-- K1+E3: fold (fold=true) / unfold the section under the cursor
+local function set_fold(fold)
+  local sep
+  if m.group then
+    -- real groups can't hold submenus
+    if params:t(m.groupid) ~= params.tSEPARATOR then return end
+    sep = m.groupid
+  else
+    for j = m.pos+1, 1, -1 do
+      local t = params:t(page[j])
+      if t == params.tSEPARATOR then sep = page[j] break end
+      if t == params.tGROUP then return end
+    end
+  end
+  if sep == nil then return end
+  local s = section(sep)
+  if #s == 0 or folded(sep, #s) == fold then return end
+
+  local id = params:get_id(sep)
+  if fold == auto_folded(#s) then folds[id] = nil else folds[id] = fold end
+  write_folds()
+
+  local cur = page[m.pos+1]
+  m.group = false
+  build_page()
+  m.pos = (page_index(cur) or page_index(sep) or 1) - 1
 end
 
 local function pset_list(results)
@@ -169,11 +283,11 @@ m.key = function(n,z)
     elseif n==3 and z==1 and m.alt then
       m.mode = (m.mode==mEDIT) and mMAP or mEDIT
     elseif n==3 and z==1 then
-      if t == params.tGROUP then
+      if is_sub(i) then
         build_sub(i)
         m.group = true
         m.groupid = i
-        m.groupname = params:string(i)
+        m.groupname = params:get_name(i)
         m.oldpos = m.pos
         m.pos = 0
       elseif t == params.tSEPARATOR then
@@ -336,6 +450,10 @@ m.enc = function(n,d)
         if i < 1 then i = #page end
       until params:t(page[i]) == params.tSEPARATOR or i==1
       m.pos = i-1
+    -- fold / unfold section
+    elseif n==3 and m.alt==true then
+      if params.count > 0 then set_fold(d > 0) end
+      _menu.redraw()
     -- adjust value
     elseif m.mode == mEDIT and n==3 and params.count > 0 then
       delta_value(page[m.pos + 1], m.fine, d)
@@ -417,8 +535,7 @@ m.gamepad_axis = function (_sensor_axis,_value)
     end
   elseif m.mode == mEDIT or m.mode == mMAP then
     local i = page[m.pos+1]
-    local t = params:t(i)
-    if t == params.tGROUP then
+    if is_sub(i) then
       if gamepad.left() then
         _menu.key(2,1)
       elseif gamepad.right() then
@@ -462,15 +579,15 @@ m.redraw = function()
         if i==3 then screen.level(15) else screen.level(4) end
         local p = page[i+m.pos-2]
         local t = params:t(p)
-        if t == params.tSEPARATOR then
+        if is_sub(p) then
+          screen.move(0,10*i)
+          screen.text(params:get_name(p) .. " >")
+        elseif t == params.tSEPARATOR then
           screen.move(0,10*i+2.5)
           screen.line_rel(127,0)
           screen.stroke()
           screen.move(63,10*i)
           screen.text_center(params:get_name(p))
-        elseif t == params.tGROUP then
-          screen.move(0,10*i)
-          screen.text(params:get_name(p) .. " >")
         else
           screen.move(0,10*i)
           screen.text(params:get_name(p))
@@ -508,15 +625,15 @@ m.redraw = function()
         local t = params:t(p)
         local n = params:get_name(p)
         local id = params:get_id(p)
-        if t == params.tSEPARATOR then
+        if is_sub(p) then
+          screen.move(0,10*i)
+          screen.text(n .. " >")
+        elseif t == params.tSEPARATOR then
           screen.move(0,10*i+2.5)
           screen.line_rel(127,0)
           screen.stroke()
           screen.move(63,10*i)
           screen.text_center(n)
-        elseif t == params.tGROUP then
-          screen.move(0,10*i)
-          screen.text(n .. " >")
         else
           screen.move(0,10*i)
           screen.text(id)
@@ -701,6 +818,7 @@ _menu.rebuild_params = function()
     else
       build_page()
     end
+    m.pos = util.clamp(m.pos, 0, math.max(#page - 1, 0))
     if _menu.mode then
       _menu.redraw()
     end

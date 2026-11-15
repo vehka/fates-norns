@@ -2,7 +2,7 @@ local textentry= require 'textentry'
 
 local m = {
   pos = 1,
-  list = {"RESET", "PASSWORD >", "DISPLAY >", "BATTERY WARNING"},
+  list = {"RESET", "PASSWORD >", "DISPLAY >", "BATTERY WARNING", "PARAM FOLDING"},
   pages = {"RESET", "PASSWORD", "DISPLAY"}
 }
 
@@ -28,6 +28,10 @@ m.enc = function(n,delta)
     norns.state.battery_warning = (delta>0) and 1 or 0
     screen.update = screen.update_default
     _menu.redraw()
+  elseif n==3 and m.list[m.pos]=="PARAM FOLDING" then
+    norns.state.params_fold = (delta>0) and 1 or 0
+    _menu.rebuild_params()
+    _menu.redraw()
   end
 end
 
@@ -46,6 +50,9 @@ m.redraw = function()
       if m.list[i+m.pos-3]=="BATTERY WARNING" then
 	screen.move(128,10*i)
 	screen.text_right(norns.state.battery_warning==1 and "on" or "off")
+      elseif line=="PARAM FOLDING" then
+	screen.move(128,10*i)
+	screen.text_right(norns.state.params_fold==1 and "on" or "off")
       end
     end
   end

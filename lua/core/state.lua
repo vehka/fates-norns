@@ -9,6 +9,7 @@ state.name = ''
 state.shortname = ''
 state.clean_shutdown = false
 state.battery_warning = 1
+state.params_fold = 1 -- fold param sections with >3 params into submenus
 
 state.mix = {}
 state.mix.output = 0
@@ -132,6 +133,7 @@ state.save_state = function()
   io.write("norns.state.path = '" .. state.path .. "'\n")
   io.write("norns.state.data = '" .. state.data .. "'\n")
   io.write("norns.state.battery_warning = " .. state.battery_warning .. "\n")
+  io.write("norns.state.params_fold = " .. state.params_fold .. "\n")
   io.write("norns.state.mix.output = " .. norns.state.mix.output .. "\n")
   io.write("norns.state.mix.input = " .. norns.state.mix.input .. "\n")
   io.write("norns.state.mix.monitor = " .. norns.state.mix.monitor .. "\n")
