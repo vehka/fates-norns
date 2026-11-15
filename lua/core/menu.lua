@@ -30,6 +30,13 @@ function _menu.panel_index(page)
   end
 end
 _menu.panel = _menu.panel_index("HOME")
+-- last page shown in each panel (e.g. a mod page under HOME), so that
+-- leaving a panel with E1 and coming back returns to the same view
+_menu.panel_pages = {}
+-- pages that act as one-shot dialogs/actions: never return to these
+local transient_pages = {
+  PREVIEW = true, RESTART = true, RESET = true, UPDATE = true, SLEEP = true,
+}
 _menu.alt = false
 _menu.scripterror = false
 _menu.locked = false
@@ -120,13 +127,7 @@ end
 _menu.enc = function(n, delta)
   if n==1 and _menu.alt == false then
     --mix:delta("output",delta)
-    local c = util.clamp(_menu.panel+delta,1,#_menu.panels)
-    if c ~= _menu.panel then
-      _menu.shownav = true
-      _menu.panel = c
-      _menu.set_page(_menu.panels[_menu.panel])
-      nav_vanish:start()
-    end
+    _menu.step_panel(delta)
   else _menu.penc(n, delta) end
 end
 
@@ -197,6 +198,11 @@ end
 _menu.set_page = function(page)
   m[_menu.page].deinit()
   _menu.page = page
+  -- a top-level page selects its panel; any other page belongs to the
+  -- panel it was reached from
+  local pi = _menu.panel_index(page)
+  if pi then _menu.panel = pi end
+  if not transient_pages[page] then _menu.panel_pages[_menu.panel] = page end
   _menu.key = m[page].key
   _menu.penc = m[page].enc
   _menu.redraw = m[page].redraw
@@ -209,6 +215,24 @@ _menu.set_page = function(page)
   _menu.custom_gamepad_analog = m[page].gamepad_analog
   m[page].init()
   _menu.redraw()
+end
+
+-- switch to panel i, restoring the page last shown there
+function _menu.goto_panel(i)
+  _menu.panel = i
+  local page = _menu.panel_pages[i]
+  if page == nil or m[page] == nil then page = _menu.panels[i] end
+  _menu.set_page(page)
+end
+
+-- E1 / shoulder-button panel stepping
+function _menu.step_panel(delta)
+  local c = util.clamp(_menu.panel+delta,1,#_menu.panels)
+  if c ~= _menu.panel then
+    _menu.shownav = true
+    _menu.goto_panel(c)
+    nav_vanish:start()
+  end
 end
 
 -- draw panel indicator
@@ -234,8 +258,7 @@ function _menu.keycode(c,value)
     -- F1..F5 select panels in order
     local fn = tonumber(string.match(c, "^F(%d)$") or "")
     if fn and _menu.panels[fn] then
-      _menu.panel = fn
-      _menu.set_page(_menu.panels[fn])
+      _menu.goto_panel(fn)
       return
     end
   end
@@ -304,14 +327,7 @@ end
 function _menu.gamepad_button(b,value)
 
   if value == 1 and (b == "L1" or b == "R1") then
-    local delta = b == "R1" and 1 or -1
-    local c = util.clamp(_menu.panel+delta,1,#_menu.panels)
-    if c ~= _menu.panel then
-      _menu.shownav = true
-      _menu.panel = c
-      _menu.set_page(_menu.panels[_menu.panel])
-      nav_vanish:start()
-    end
+    _menu.step_panel(b == "R1" and 1 or -1)
   end
 
   -- if a sub-menu defines its own handler, it takes precedence...
