@@ -56,7 +56,7 @@ end
 local function check_newest()
   print("checking for update")
   if m.alt then print("stable and beta") end
-  local url = m.releases_url or "https://raw.githubusercontent.com/monome/norns/main/releases.txt"
+  local url = m.releases_url or "https://raw.githubusercontent.com/fates-project/norns/main/releases.txt"
   norns.system_cmd("curl -s " .. url, if_same_visit(compare_releases))
 end
 

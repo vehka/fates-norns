@@ -457,12 +457,14 @@ do_install() {
 	find "$WE_DIR/dust" -name ._.DS_Store -delete
 
 	# set alsa mixer
-	amixer --device hw:sndrpimonome set Master 100% on
+	# fates (WM8731): keep the stored mixer levels, the monome Master 100% default is too hot here
 	$SUDO alsactl store
 
 	# change boot/cmdline for screen
 	$SUDO sed -e '/dtoverlay=ssd1322-spi/ s/^#*/#/' -i "$ROOT/boot/config.txt"
 	$SUDO sed -e '/spidev.bufsiz/! s/$/ spidev.bufsiz=8192/' -i "$ROOT/boot/cmdline.txt"
+	# fates boots the stock rpi kernel, which defaults to the powersave governor (600MHz on a pi4)
+	$SUDO sed -e '/cpufreq.default_governor/! s/$/ cpufreq.default_governor=performance/' -i "$ROOT/boot/cmdline.txt"
 
 	# install packages
 	$SUDO dpkg -i package/*.deb
